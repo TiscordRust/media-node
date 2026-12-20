@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tiscord voice-node installer. Also sourced by the EZ installer.
+# Tiscord media-node installer. Also sourced by the EZ installer.
 set -Eeuo pipefail
 
 voice_fail() { printf 'LiveKit: %s\n' "$*" >&2; return 1; }
@@ -28,6 +28,9 @@ render_voice() (
   start="${LIVEKIT_UDP_START:-50000}"
   if ! [[ "$start" =~ ^[1-9][0-9]{3,4}$ ]] || (( start < 1024 || start > 65435 )); then voice_fail 'Invalid UDP range.'; fi
   end=$((start + 100))
+  if (( (start <= 3478 && end >= 3478) || (start <= 40999 && end >= 40000) )); then
+    voice_fail 'RTC range overlaps TURN.'
+  fi
   [[ "$mode" == edge || "$mode" == local ]] || voice_fail 'Expected edge or local.'
   [[ ! -e "$dir/livekit.generated.yaml" ]] || voice_fail 'Existing voice settings detected. Refusing to replace keys.'
   key="tiscord$(openssl rand -hex 8)"
@@ -52,6 +55,11 @@ rtc:
   port_range_start: $start
   port_range_end: $end
   use_external_ip: true
+turn:
+  enabled: true
+  udp_port: 3478
+  relay_range_start: 40000
+  relay_range_end: 40999
 keys:
   $key: $secret
 webhook:
@@ -113,7 +121,7 @@ voice_prompt() {
 edge_install() {
   local dir=/opt/tiscord-livekit primary domain stage
   case "${1:-}" in
-    --plan) echo 'LiveKit + Caddy only. TCP 80/443/7881, UDP 50000-50100. No database or Tiscord API.'; return ;;
+    --plan) echo 'LiveKit + Caddy only. TCP 80/443/7881, UDP 3478, 40000-40999 and 50000-50100. No database or Tiscord API.'; return ;;
     --render)
       [[ $# == 2 && -d "$2" && ! -e "$2/.env" ]] || voice_fail 'Supply a new staging directory.'
       [[ -z "$(ls -A "$2")" ]] || voice_fail 'Render directory must be empty.'
@@ -155,7 +163,7 @@ case "${1:-status}" in
 esac
 EOF
   chmod 700 "$stage/manage"
-  printf 'Allow TCP 80, 443, 7881 and UDP %s-%s on this host and at the provider.\n' "${LIVEKIT_UDP_START:-50000}" "$((${LIVEKIT_UDP_START:-50000}+100))"
+  printf 'Allow TCP 80, 443, 7881 and UDP 3478, 40000-40999 and %s-%s on this host and at the provider.\n' "${LIVEKIT_UDP_START:-50000}" "$((${LIVEKIT_UDP_START:-50000}+100))"
   if [[ "${1:-}" == --render ]]; then return; fi
   (cd "$stage" && docker compose config --quiet)
   mv -T "$stage" "$dir"

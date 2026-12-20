@@ -14,6 +14,8 @@ bash -n "$tmp/edge/manage"
   cd "$tmp/edge"
   [[ $(stat -c %a .env) == 600 && $(stat -c %a livekit.generated.yaml) == 600 ]]
   grep -Fq 'https://api.example.org/api/livekit/webhook' livekit.generated.yaml
+  grep -Fq 'udp_port: 3478' livekit.generated.yaml
+  grep -Fq 'relay_range_end: 40999' livekit.generated.yaml
   key=$(sed -n 's/^LIVEKIT_API_SECRET=//p' .env)
   [[ ${#key} == 64 ]]
   grep -Fq "$key" livekit.generated.yaml
@@ -23,10 +25,13 @@ bash -n "$tmp/edge/manage"
     compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile
     compose up -d livekit
     curl -fsS --retry 12 --retry-all-errors --retry-delay 2 http://127.0.0.1:7880/ >/dev/null
+    # UDP 3478 is 0D96 in the kernel socket table.
+    grep -qi ':0D96 ' /proc/net/udp /proc/net/udp6
     compose down
   fi
 )
 if bash install.sh --render "$tmp/edge" 2>/dev/null; then exit 1; fi
+if LIVEKIT_UDP_START=39950 bash install.sh --render "$tmp/bad" 2>/dev/null; then exit 1; fi
 for bad in https://user@host.example https://api.example.org/a https://voice.example.org http://example.org https://example.org:90000; do
   if TISCORD_PRIMARY_URL=$bad bash install.sh --render "$tmp/bad" 2>/dev/null; then exit 1; fi
   [[ ! -e "$tmp/bad/.env" ]]
